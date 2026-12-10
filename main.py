@@ -177,8 +177,13 @@ async def lifespan(app: FastAPI):
     await vfd_controller.connect()
 
     # Auto-start camera on boot so the system resumes after a power cut
-    crusher_camera.start()
-    log.info("Camera auto-started on boot.")
+    # If the model file is missing, keep the API and dashboard up instead of
+    # crashing; /api/camera/restart retries once weights/best.pt is in place.
+    try:
+        crusher_camera.start()
+        log.info("Camera auto-started on boot.")
+    except Exception as e:
+        log.error("Camera auto-start skipped: %s", e)
 
     # Start background tasks
     task_db  = asyncio.create_task(_db_background_task())
