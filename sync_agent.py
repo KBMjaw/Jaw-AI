@@ -45,7 +45,11 @@ BATCH_SIZE = 100
 BACKOFF_S = [5, 10, 30, 60]
 HEARTBEAT_S = 15
 KEEP_SYNCED_DAYS = 7
-ALL_KINDS = ("alerts", "vfd_logs", "oee_history", "shift_reports", "jaw_states")
+ALL_KINDS = ("alerts", "vfd_logs", "oee_history", "shift_reports", "audit_log", "jaw_states")
+DOCS_EVERY_S = 60
+# Summaries copied as-is for the app: name -> local API path
+DOC_PATHS = {"analytics_today": "/api/v1/analytics?label=Today",
+             "config": "/api/config", "camera": "/api/camera/status"}
 
 
 def _load_dotenv(path: Path) -> None:
@@ -68,7 +72,7 @@ class Settings:
     tracking_path: str
     live_url: str = "http://127.0.0.1:8000/api/v1/live"
     interval: float = 10.0
-    kinds: tuple = ("alerts", "vfd_logs", "oee_history", "shift_reports")
+    kinds: tuple = ("alerts", "vfd_logs", "oee_history", "shift_reports", "audit_log")
     timeout: float = 15.0
 
     @classmethod
@@ -218,19 +222,36 @@ def _post(s: Settings, body: dict) -> dict:
         return json.loads(resp.read())
 
 
-def read_live(s: Settings) -> Optional[dict]:
-    """Latest status from the local crusher API, or None if it is not running."""
+def _get_json(url: str) -> Optional[dict]:
     try:
-        with urllib.request.urlopen(s.live_url, timeout=3) as resp:
-            return json.loads(resp.read())
+        with urllib.request.urlopen(url, timeout=3) as resp:
+            data = json.loads(resp.read())
+        return data if isinstance(data, dict) else None
     except (OSError, ValueError):
         return None
+
+
+def read_live(s: Settings) -> Optional[dict]:
+    """Latest status from the local crusher API, or None if it is not running."""
+    return _get_json(s.live_url)
+
+
+def read_docs(s: Settings) -> dict:
+    """Today's analytics, settings and camera status from the local API."""
+    base = s.live_url.split("/api/", 1)[0]
+    docs = {}
+    for name, path in DOC_PATHS.items():
+        data = _get_json(base + path)
+        if data is not None:
+            docs[name] = data
+    return docs
 
 
 @dataclass
 class LiveState:
     last_sent_key: Optional[str] = None
     last_sent_at: float = 0.0
+    docs_sent_at: float = 0.0
 
     @staticmethod
     def _key(live: dict) -> str:
@@ -270,8 +291,9 @@ def upload(s: Settings, t: sqlite3.Connection, live_state: LiveState,
     synced = 0
     now = time.time()
     live = live_state.want(read_live(s))
+    docs = read_docs(s) if now - live_state.docs_sent_at >= DOCS_EVERY_S else {}
     # An empty POST still updates "last seen" in the cloud (heartbeat).
-    must_send = live is not None or live_state.heartbeat_due(now)
+    must_send = live is not None or bool(docs) or live_state.heartbeat_due(now)
     for _ in range(max_batches):
         rows = t.execute(
             "SELECT record_id, payload FROM sync_tracking WHERE sync_status = 'PENDING' "
@@ -281,6 +303,8 @@ def upload(s: Settings, t: sqlite3.Connection, live_state: LiveState,
         body = {"site": s.site, "records": [json.loads(r["payload"]) for r in rows]}
         if live is not None:
             body["live"] = live
+        if docs:
+            body["docs"] = docs
         ids = [r["record_id"] for r in rows]
         marks = ",".join("?" * len(ids))
         if ids:
@@ -302,7 +326,9 @@ def upload(s: Settings, t: sqlite3.Connection, live_state: LiveState,
         t.commit()
         synced += len(acked)
         live_state.sent(live, now)
-        live, must_send = None, False
+        if docs:
+            live_state.docs_sent_at = now
+        live, docs, must_send = None, {}, False
         if len(rows) < BATCH_SIZE:
             break
     return synced

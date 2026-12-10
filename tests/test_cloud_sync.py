@@ -180,6 +180,22 @@ class TestLambda:
         assert call("GET /live", READ, params={})[0] == 400
         assert call("GET /live", READ, params={"site": "NONE"})[0] == 404
 
+    def test_docs_stored_and_returned_with_live(self, table):
+        code, body = call("POST /sync", WRITE, {
+            "site": "KBM-1", "live": {"vfd": {"outputHz": 30}},
+            "docs": {"analytics_today": {"runtimeSec": 3600, "oee": {"availability": 97.7}},
+                     "config": {"vfd_enabled": False}}})
+        assert code == 200 and body["docs"] == ["analytics_today", "config"]
+        _, body = call("GET /live", READ, params={"site": "KBM-1"})
+        assert body["docs"]["analytics_today"]["runtimeSec"] == 3600
+        assert body["docs"]["config"]["vfd_enabled"] is False
+        assert body["live_received_at"]
+
+    @pytest.mark.parametrize("docs", [{"secrets": {}}, {"config": "x"}, ["config"],
+                                      {"config": {"x": "y" * 400_000}}])
+    def test_bad_docs_rejected(self, table, docs):
+        assert call("POST /sync", WRITE, {"site": "KBM-1", "docs": docs})[0] == 400
+
     def test_storage_error_is_500(self, table):
         table.fail = True
         code, body = call("POST /sync", WRITE, {"site": "KBM-1", "records": [rec(1)]})
@@ -213,7 +229,7 @@ def agent(tmp_path, table, monkeypatch):
     crusher = make_crusher_db(db)
     s = sync_agent.Settings(api_url="https://example.invalid", write_token=WRITE, site="KBM-1",
                             db_path=str(db), tracking_path=str(tmp_path / "sync_tracking.db"))
-    net = {"online": True, "posts": 0, "live": {"vfd": {"outputHz": 37}}}
+    net = {"online": True, "posts": 0, "live": {"vfd": {"outputHz": 37}}, "docs": {}}
 
     def fake_post(settings, body):
         if not net["online"]:
@@ -226,6 +242,7 @@ def agent(tmp_path, table, monkeypatch):
 
     monkeypatch.setattr(sync_agent, "_post", fake_post)
     monkeypatch.setattr(sync_agent, "read_live", lambda settings: net["live"])
+    monkeypatch.setattr(sync_agent, "read_docs", lambda settings: dict(net["docs"]))
     t = sync_agent.open_tracking(s.tracking_path)
     yield s, t, crusher, net
     t.close()
@@ -344,6 +361,53 @@ class TestSyncAgent:
         t.execute("UPDATE sync_tracking SET synced_at = '2000-01-01T00:00:00+00:00' WHERE src_id = 1")
         t.commit()
         assert sync_agent.cleanup(t) == 1
+
+
+class TestDocsAndAudit:
+    def test_docs_sent_every_minute(self, agent, table, monkeypatch):
+        s, t, crusher, net = agent
+        clock = [5000.0]
+        monkeypatch.setattr(sync_agent.time, "time", lambda: clock[0])
+        net["docs"] = {"analytics_today": {"runtimeSec": 10}}
+        live = sync_agent.LiveState()
+        sync_agent.run_once(s, t, live)
+        assert table.items[("KBM-1#doc", "analytics_today")]["data"]["runtimeSec"] == 10
+        net["docs"] = {"analytics_today": {"runtimeSec": 20}}
+        clock[0] += 5
+        sync_agent.run_once(s, t, live)
+        assert table.items[("KBM-1#doc", "analytics_today")]["data"]["runtimeSec"] == 10
+        clock[0] += 60
+        sync_agent.run_once(s, t, live)
+        assert table.items[("KBM-1#doc", "analytics_today")]["data"]["runtimeSec"] == 20
+
+    def test_audit_log_rows_sync(self, agent, table):
+        s, t, crusher, net = agent
+        crusher.execute("""CREATE TABLE audit_log (id INTEGER PRIMARY KEY AUTOINCREMENT,
+            timestamp TEXT, username TEXT, role TEXT, ip TEXT, action TEXT, details TEXT,
+            prev TEXT, next TEXT)""")
+        crusher.execute("INSERT INTO audit_log(timestamp, username, role, ip, action, details, prev, next) "
+                        "VALUES ('2026-12-10 17:00:00', 'admin', 'Administrator', '192.168.1.5', "
+                        "'FREQUENCY_SETTING_CHANGED', 'Changed Full Frequency', '30 Hz', '32 Hz')")
+        crusher.commit()
+        assert sync_agent.run_once(s, t, sync_agent.LiveState()) == 1
+        _, body = call("GET /records", READ, params={"site": "KBM-1", "kind": "audit_log"})
+        assert body["records"][0]["action"] == "FREQUENCY_SETTING_CHANGED"
+        assert body["records"][0]["next"] == "32 Hz"
+
+    def test_read_docs_uses_local_api(self, monkeypatch):
+        s = sync_agent.Settings("u", "w", "S", "d", "t", live_url="http://127.0.0.1:8000/api/v1/live")
+        seen = []
+
+        def fake_get(url):
+            seen.append(url)
+            return None if "camera" in url else {"ok": url}
+        monkeypatch.setattr(sync_agent, "_get_json", fake_get)
+        docs = sync_agent.read_docs(s)
+        assert set(docs) == {"analytics_today", "config"}
+        assert "http://127.0.0.1:8000/api/v1/analytics?label=Today" in seen
+
+    def test_get_json_handles_errors(self):
+        assert sync_agent._get_json("http://127.0.0.1:9/nothing") is None
 
 
 class TestSettings:

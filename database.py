@@ -105,6 +105,21 @@ async def init_db():
         )
     """)
 
+    # ── Audit log (who changed what, from where) ─────────
+    await _db.execute("""
+        CREATE TABLE IF NOT EXISTS audit_log (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            timestamp  TEXT    NOT NULL,
+            username   TEXT    NOT NULL,
+            role       TEXT    NOT NULL DEFAULT '',
+            ip         TEXT    NOT NULL DEFAULT '',
+            action     TEXT    NOT NULL,
+            details    TEXT    NOT NULL DEFAULT '',
+            prev       TEXT    NOT NULL DEFAULT '',
+            next       TEXT    NOT NULL DEFAULT ''
+        )
+    """)
+
     # ── Migration: add first_run_at to existing DBs ───────
     try:
         await _db.execute("ALTER TABLE shift_reports ADD COLUMN first_run_at TEXT")
@@ -262,6 +277,34 @@ async def save_shift_report(state: dict):
             await _db.commit()
     except Exception as e:
         log.error("save_shift_report error: %s", e)
+
+
+async def save_audit(username: str, role: str, ip: str, action: str,
+                     details: str = "", prev: str = "", next_: str = "") -> Optional[int]:
+    """Append one audit record. Returns its id (None on error)."""
+    try:
+        async with _write_lock:
+            cur = await _db.execute("""
+                INSERT INTO audit_log (timestamp, username, role, ip, action, details, prev, next)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, (datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                  username[:64], role[:64], ip[:64], action[:64],
+                  details[:500], prev[:200], next_[:200]))
+            await _db.commit()
+            return cur.lastrowid
+    except Exception as e:
+        log.error("save_audit error: %s", e)
+        return None
+
+
+async def get_audit(limit: int = 500):
+    """Newest audit records first."""
+    try:
+        cur = await _db.execute("SELECT * FROM audit_log ORDER BY id DESC LIMIT ?", (limit,))
+        return [dict(r) for r in await cur.fetchall()]
+    except Exception as e:
+        log.error("get_audit error: %s", e)
+        return []
 
 
 # ── Read helpers (no write lock needed — WAL allows concurrent reads) ────

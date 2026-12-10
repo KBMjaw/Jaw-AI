@@ -30,10 +30,24 @@ Stable ids `<SITE>-<table>-<row id>` (for example `KBM-1-vfd_logs-1234`) mean a 
 |---|---|---|
 | `POST /sync` | WRITE | Site device: `{"site": "KBM-1", "live": {...}, "records": [max 100]}`. Returns the acknowledged `ids`. |
 | `GET /sites` | READ | All sites with `last_seen` and `online` (seen in the last 5 minutes) |
-| `GET /live?site=KBM-1` | READ | Latest dashboard status (same shape as the device's `/api/v1/live`) |
+| `GET /live?site=KBM-1` | READ | Latest dashboard status (same shape as the device's `/api/v1/live`) plus `docs`: `analytics_today` (runtime, downtime, feeder state time, OEE, VFD avg/max), `config` (VFD settings) and `camera` (camera status), refreshed every 60 s |
 | `GET /records?site=KBM-1&kind=vfd_logs&since=2026-12-10T00:00&limit=500` | READ | History, oldest first (`order=desc` for newest first). Use `next` from the response for the next page. |
 
-`kind` is one of `alerts`, `vfd_logs`, `oee_history`, `shift_reports`, `jaw_states`.
+`kind` is one of `alerts`, `vfd_logs`, `oee_history`, `shift_reports`, `audit_log`, `jaw_states`.
+
+## What the app screens get from the cloud
+
+| Screen | Data | Source in AWS |
+|---|---|---|
+| Dashboard | Crusher status, AI state + confidence, VFD command/output, mode | `GET /live` → `live` |
+| Dashboard / Analytics "Today" | Runtime, downtime, feeder state time, OEE, alerts count | `GET /live` → `docs.analytics_today` |
+| Machine Control | Drive output trend | `GET /records?kind=vfd_logs` |
+| Alerts | All alerts, including resolved | `GET /records?kind=alerts` |
+| Analytics & Reports | Shift reports, OEE history | `GET /records?kind=shift_reports` / `oee_history` |
+| Audit Log | Who changed what, when, from which IP | `GET /records?kind=audit_log` |
+| Live Camera | Camera status | `GET /live` → `docs.camera` |
+
+Not in the cloud yet: camera snapshot images (need S3, planned as one photo per alert) and live video (stays on the site network or a support tunnel).
 
 ## Setup, step by step (AWS console)
 

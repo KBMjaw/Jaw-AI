@@ -126,7 +126,7 @@ export const audit = {
       fetch(`${APP.apiBase}/api/v1/audit`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: rec.action, details: rec.details, prev: rec.prev, next: rec.next }),
+        body: JSON.stringify({ action: rec.action, details: rec.details, prev: rec.prev, next: rec.next, username: rec.username, role: rec.role }),
       }).catch(() => {});
     }
     records = [rec, ...(records || load())].slice(0, MAX_RECORDS);

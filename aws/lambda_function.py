@@ -18,6 +18,7 @@ Environment variables (Lambda > Configuration > Environment variables):
 DynamoDB table: partition key  pk (String), sort key  sk (String), on-demand.
     History row : pk = "<site>#<kind>"   sk = "<timestamp>#<src_id 10 digits>"
     Live status : pk = "<site>#live"     sk = "latest"
+    Summaries   : pk = "<site>#doc"      sk = "analytics_today" | "config" | "camera"
     Site list   : pk = "SITES"           sk = "<site>"
 The (pk, sk) of a history row never changes, so re-sending the same row after a
 timeout overwrites the same item: no duplicates.
@@ -31,7 +32,9 @@ import time
 from datetime import datetime, timezone
 from decimal import Decimal
 
-KINDS = {"jaw_states", "alerts", "oee_history", "vfd_logs", "shift_reports"}
+KINDS = {"jaw_states", "alerts", "oee_history", "vfd_logs", "shift_reports", "audit_log"}
+# Small summaries the app shows as-is (today's runtime/OEE, settings, camera).
+DOCS = {"analytics_today", "config", "camera"}
 MAX_RECORDS = 100              # per POST /sync, same as the stock guide
 MAX_ITEM_BYTES = 350_000       # DynamoDB hard limit is 400 KB
 OFFLINE_AFTER_S = int(os.environ.get("OFFLINE_AFTER_S", "300"))
@@ -111,6 +114,13 @@ def handle_sync(event):
         return response(400, {"error": f"records must be a list of at most {MAX_RECORDS}"})
     if live is not None and not isinstance(live, dict):
         return response(400, {"error": "live must be an object"})
+    docs = data.get("docs") or {}
+    if not isinstance(docs, dict) or set(docs) - DOCS or \
+            any(not isinstance(v, dict) for v in docs.values()):
+        return response(400, {"error": f"docs must be an object with keys from {sorted(DOCS)}"})
+    for name, doc in docs.items():
+        if len(json.dumps(doc)) > MAX_ITEM_BYTES:
+            return response(400, {"error": f"Doc too large: {name}"})
 
     items = []
     for r in records:
@@ -141,10 +151,13 @@ def handle_sync(event):
     if live is not None:
         table.put_item(Item={"pk": f"{site}#live", "sk": "latest", "site": site,
                              "data": _to_dynamo(live), "received_at": now})
+    for name, doc in docs.items():
+        table.put_item(Item={"pk": f"{site}#doc", "sk": name, "site": site,
+                             "data": _to_dynamo(doc), "received_at": now})
     table.put_item(Item={"pk": "SITES", "sk": site, "site": site, "last_seen": now})
 
     return response(200, {"synced": len(items), "ids": [i["id"] for i in items],
-                          "live": live is not None, "server_time": now})
+                          "live": live is not None, "docs": sorted(docs), "server_time": now})
 
 
 # ── GET routes ────────────────────────────────────────────────────────────
@@ -168,10 +181,17 @@ def handle_live(params):
     site = params.get("site")
     if not _valid_name(site):
         return response(400, {"error": "site is required"})
-    item = get_table().get_item(Key={"pk": f"{site}#live", "sk": "latest"}).get("Item")
+    table = get_table()
+    item = table.get_item(Key={"pk": f"{site}#live", "sk": "latest"}).get("Item")
     if not item:
         return response(404, {"error": "No data from this site yet"})
-    return response(200, {**_site_view(item), "live": item["data"]})
+    site_row = table.get_item(Key={"pk": "SITES", "sk": site}).get("Item") or item
+    docs = table.query(KeyConditionExpression="pk = :pk",
+                       ExpressionAttributeValues={":pk": f"{site}#doc"}).get("Items", [])
+    return response(200, {
+        **_site_view(site_row), "live": item["data"], "live_received_at": item["received_at"],
+        "docs": {d["sk"]: {**d["data"], "_received_at": d["received_at"]} for d in docs},
+    })
 
 
 def handle_records(params):

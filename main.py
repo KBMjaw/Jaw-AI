@@ -24,6 +24,7 @@ from database import (
     save_vfd_log, save_oee_snapshot, save_shift_report,
     get_alerts_history, get_oee_history, get_vfd_history,
     get_shift_reports, get_state_summary_today, get_period_summary,
+    save_audit, get_audit,
 )
 from reports import (
     build_shift_pdf, build_shift_csv,
@@ -522,6 +523,39 @@ async def pwa_alerts(limit: int = 100):
             "source"     : "Jaw Crusher",
         })
     return JSONResponse(alerts)
+
+
+@app.post("/api/v1/audit")
+async def pwa_audit_add(request: Request):
+    """PWA audit log: store one record on the device (synced to the cloud).
+    The client IP comes from the request. Until device login (Phase 1) the
+    username / role are what the app sends."""
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"ok": False, "error": "Invalid JSON"}, status_code=400)
+    action = str(body.get("action", "")).strip()
+    if not action:
+        return JSONResponse({"ok": False, "error": "action is required"}, status_code=400)
+    rid = await save_audit(
+        username=str(body.get("username") or "unknown"), role=str(body.get("role") or ""),
+        ip=request.client.host if request.client else "", action=action,
+        details=str(body.get("details", "")), prev=str(body.get("prev", "")),
+        next_=str(body.get("next", "")),
+    )
+    return JSONResponse({"ok": rid is not None, "id": rid})
+
+
+@app.get("/api/v1/audit")
+async def pwa_audit_list(limit: int = 500):
+    """PWA audit log: newest first, in the shape auditService.js expects."""
+    rows = await get_audit(min(max(limit, 1), 2000))
+    return JSONResponse([{
+        "id": str(r["id"]), "ts": r["timestamp"].replace(" ", "T"),
+        "username": r["username"], "role": r["role"], "ip": r["ip"],
+        "action": r["action"], "details": r["details"], "prev": r["prev"], "next": r["next"],
+        "source": "server",
+    } for r in rows])
 
 
 @app.get("/api/v1/analytics")
