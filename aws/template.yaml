@@ -1,0 +1,199 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  Jaw Crusher AI cloud sync: DynamoDB + Lambda + API Gateway (HTTP API).
+  Same pattern as the Offline Stock Sync guide. After the stack is created,
+  paste aws/lambda_function.py into the Lambda console and click Deploy
+  (or run aws/deploy.sh, which does it for you).
+
+Parameters:
+  TableName:
+    Type: String
+    Default: CrusherData
+  WriteToken:
+    Type: String
+    NoEcho: true
+    MinLength: 32
+    Description: Token the site device uses for POST /sync (generate, keep private)
+  ReadToken:
+    Type: String
+    NoEcho: true
+    MinLength: 32
+    Description: Token the phone / admin dashboard uses for GET routes
+  AllowedSites:
+    Type: String
+    Default: ""
+    Description: Optional comma separated site ids, e.g. KBM-1. Empty allows any.
+  CorsOrigin:
+    Type: String
+    Default: "*"
+    Description: Use * for testing only. Set your dashboard URL for production.
+  BudgetEmail:
+    Type: String
+    Default: ""
+    Description: Email for a monthly AWS cost alert. Empty skips the budget.
+  MonthlyBudgetUSD:
+    Type: Number
+    Default: 5
+
+Conditions:
+  HasBudget: !Not [!Equals [!Ref BudgetEmail, ""]]
+
+Resources:
+  Table:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain          # deleting the stack never deletes data
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Ref TableName
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+
+  LambdaRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${TableName}LambdaRole"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: !Sub "${TableName}DynamoDBAccess"
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:BatchWriteItem
+                  - dynamodb:GetItem
+                  - dynamodb:Query
+                Resource: !GetAtt Table.Arn
+
+  Function:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: CrusherSync
+      Runtime: python3.12
+      Architectures: [x86_64]
+      Handler: lambda_function.lambda_handler
+      MemorySize: 128
+      Timeout: 30
+      Role: !GetAtt LambdaRole.Arn
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref Table
+          WRITE_TOKEN: !Ref WriteToken
+          READ_TOKEN: !Ref ReadToken
+          ALLOWED_SITES: !Ref AllowedSites
+      Code:
+        ZipFile: |
+          import json
+          def lambda_handler(event, context):
+              return {"statusCode": 503, "headers": {"content-type": "application/json"},
+                      "body": json.dumps({"error": "Paste aws/lambda_function.py and click Deploy"})}
+
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/CrusherSync
+      RetentionInDays: 30
+
+  Api:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: CrusherSyncAPI
+      ProtocolType: HTTP
+      CorsConfiguration:
+        AllowOrigins: [!Ref CorsOrigin]
+        AllowMethods: [GET, POST, OPTIONS]
+        AllowHeaders: [authorization, content-type]
+        MaxAge: 300
+        AllowCredentials: false
+
+  Integration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref Api
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt Function.Arn
+      PayloadFormatVersion: "2.0"
+
+  RouteSync:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref Api
+      RouteKey: POST /sync
+      Target: !Sub "integrations/${Integration}"
+  RouteRecords:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref Api
+      RouteKey: GET /records
+      Target: !Sub "integrations/${Integration}"
+  RouteLive:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref Api
+      RouteKey: GET /live
+      Target: !Sub "integrations/${Integration}"
+  RouteSites:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref Api
+      RouteKey: GET /sites
+      Target: !Sub "integrations/${Integration}"
+
+  Stage:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref Api
+      StageName: $default
+      AutoDeploy: true
+      DefaultRouteSettings:       # caps cost if a token leaks or a device loops
+        ThrottlingBurstLimit: 20
+        ThrottlingRateLimit: 10
+
+  InvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref Function
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*"
+
+  Budget:
+    Type: AWS::Budgets::Budget
+    Condition: HasBudget
+    Properties:
+      Budget:
+        BudgetName: CrusherSyncMonthly
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit: { Amount: !Ref MonthlyBudgetUSD, Unit: USD }
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 80
+          Subscribers:
+            - { SubscriptionType: EMAIL, Address: !Ref BudgetEmail }
+
+Outputs:
+  ApiUrl:
+    Description: Put this in the site device .env as AWS_API_URL
+    Value: !Sub "https://${Api}.execute-api.${AWS::Region}.amazonaws.com"
+  TableName:
+    Value: !Ref Table
+  FunctionName:
+    Value: !Ref Function
