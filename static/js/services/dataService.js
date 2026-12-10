@@ -50,7 +50,7 @@ export const DataService = {
         st.crusher = { ...st.crusher, ...snap.crusher };
         st.feeder = { ...st.feeder, ...snap.feeder };
         st.vfd = { ...st.vfd, ...snap.vfd };
-        if (trendSample) {
+        if (trendSample && snap.vfd?.outputHz != null) {
           st.trend = [...st.trend, { t: Date.parse(snap.timestamp), hz: snap.vfd.outputHz }].slice(-MAX_TREND);
         }
         store.emit('live');

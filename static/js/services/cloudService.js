@@ -111,8 +111,28 @@ async function pickSite() {
   return sites[0].site;
 }
 
+const JAW_TO_AI = { 'jaw filled': 'FULL', 'jaw partially filled': 'PARTIAL', 'jaw empty': 'EMPTY' };
+const MACHINE_TO_CRUSHER = { NORMAL: 'RUNNING', RUNNING: 'RUNNING', 'STONE STUCK': 'WARNING', 'NO RAW MATERIAL': 'RUNNING', STOPPED: 'STOPPED', FAULT: 'FAULT' };
+
+/** Accept the dashboard shape, or a flat one ({jaw_label, machine_status, vfd_hz}) from other uploaders. */
+function normalizeLive(raw) {
+  const live = { ...(raw || {}) };
+  if (!live.feeder && live.jaw_label) {
+    live.feeder = { aiState: JAW_TO_AI[live.jaw_label] || 'EMPTY', confidence: Math.round((live.jaw_conf || 0) * 100) || null, detecting: true };
+  }
+  if (!live.crusher && live.machine_status) {
+    live.crusher = { status: MACHINE_TO_CRUSHER[live.machine_status] || 'STOPPED', motorCurrentA: null };
+  }
+  if (!live.vfd && live.vfd_hz != null) {
+    const v = Number(live.vfd_hz);
+    const hz = v > 60 ? rpmToHz(v) : v;   // device logs RPM; some uploaders send Hz
+    live.vfd = { requestedMode: 'AUTO', mode: 'AUTO', commandHz: hz, outputHz: hz, autoHz: hz, manualHz: hz, driveStatus: 'Running' };
+  }
+  return live;
+}
+
 function emitLive(body, fromCache = false) {
-  const live = body.live || {};
+  const live = normalizeLive(body.live);
   docs = body.docs || docs;
   const lastSeenMs = Date.parse(body.last_seen || body.live_received_at || '') || null;
   const snap = {
@@ -131,10 +151,10 @@ function emitLive(body, fromCache = false) {
 }
 
 async function pollLive() {
+  let body;
   try {
-    const body = await request(`/live?site=${encodeURIComponent(site)}`);
+    body = await request(`/live?site=${encodeURIComponent(site)}`);
     local.set(CACHE_KEY, { site, body, savedAt: Date.now() });
-    emitLive(body);
   } catch (e) {
     const cached = local.get(CACHE_KEY);
     handlers.onConnection?.({
@@ -142,6 +162,14 @@ async function pollLive() {
       lastSeen: cached?.body?.last_seen ? Date.parse(cached.body.last_seen) : null,
       error: e.message,
     });
+    return;
+  }
+  try {
+    emitLive(body);
+  } catch (e) {
+    // Unexpected data shape must not look like "site offline".
+    console.warn('cloudService: could not show live data:', e.message);
+    handlers.onConnection?.({ online: !!body.online, source: 'cloud', lastSeen: Date.parse(body.last_seen) || null });
   }
 }
 

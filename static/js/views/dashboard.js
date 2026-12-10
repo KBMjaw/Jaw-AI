@@ -92,7 +92,12 @@ export default {
 
       const sysTone = { RUNNING: 'green', WARNING: 'amber', FAULT: 'red', STOPPED: 'gray' }[st.crusher.status];
       const sysLabel = { RUNNING: 'System running', WARNING: 'System warning', FAULT: 'System fault', STOPPED: 'System stopped' }[st.crusher.status];
-      setHTML($('[data-sys]', root), `<span class="chip chip-${sysTone} chip-live"><i class="dot"></i>${sysLabel}</span>`);
+      const stale = st.connection.source === 'cloud' && !st.connection.online;
+      // Remote view with no recent upload: the crusher's state is unknown, show it as "last known".
+      setHTML($('[data-sys]', root), stale
+        ? `<span class="chip chip-gray"><i class="dot"></i>Status unknown · last known ${sysLabel.replace('System ', '')}</span>`
+        : `<span class="chip chip-${sysTone} chip-live"><i class="dot"></i>${sysLabel}</span>`);
+      root.querySelectorAll('[data-crusher], [data-feeder]').forEach((c) => { c.style.opacity = stale ? '0.55' : ''; });
       const cloudEl = $('[data-cloud]', root);
       if (cloudEl) {
         const cn = st.connection;
