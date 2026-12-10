@@ -40,7 +40,7 @@ export function renderLogin(root, { onSuccess }) {
               <button type="button" class="pw-toggle" aria-label="Show password" data-pw>${icon('eye', { size: 18 })}</button>
             </span>
           </label>
-          ${APP.dataSource === 'cloud' ? `
+          ${APP.dataSource === 'cloud' && !cloudAuth.builtIn ? `
           <label class="field">
             <span class="field-label">Cloud access key</span>
             <span class="field-control with-icon">
@@ -55,7 +55,7 @@ export function renderLogin(root, { onSuccess }) {
           <button class="btn btn-primary btn-block" type="submit">Login ${icon('arrowRight', { size: 18 })}</button>
           <button class="btn btn-ghost btn-block" type="button" data-install style="margin-top:10px" hidden>${icon('install', { size: 18 })} Install App</button>
         </form>
-        <p class="login-foot">Demo login: <span class="demo-hint">${esc(APP.demoUser.username)}</span> / <span class="demo-hint">${esc(APP.demoUser.password)}</span><br>
+        <p class="login-foot">${APP.dataSource === 'cloud' ? '' : `Demo login: <span class="demo-hint">${esc(APP.demoUser.username)}</span> / <span class="demo-hint">${esc(APP.demoUser.password)}</span><br>`}
         Version ${APP.version} · ${{ mock: 'Demo data — no hardware connected', cloud: 'Cloud (AWS) — remote view' }[APP.dataSource] || 'Live'}</p>
       </section>
     </main>`;
@@ -85,7 +85,14 @@ export function renderLogin(root, { onSuccess }) {
     submit.textContent = 'Signing in…';
     try {
       await auth.login(form.username.value, pw.value, form.remember.checked);
-      if (form.cloudKey) {
+      if (APP.dataSource === 'cloud' && cloudAuth.builtIn) {
+        try {
+          await cloudAuth.verify(cloudAuth.token, false);
+        } catch (ex2) {
+          auth.logout();
+          throw ex2;
+        }
+      } else if (form.cloudKey) {
         try {
           await cloudAuth.verify(form.cloudKey.value, form.remember.checked);
         } catch (ex2) {

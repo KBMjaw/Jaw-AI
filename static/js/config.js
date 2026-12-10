@@ -16,7 +16,7 @@ function pickSource() {
 
 export const APP = {
   name: 'Crusher Monitor',
-  version: '1.3.0',
+  version: '1.3.2',
   build: '2026.12',
 
   /**
@@ -35,6 +35,9 @@ export const APP = {
   cloud: {
     apiUrl: 'https://dyygj7ocg6.execute-api.ap-southeast-2.amazonaws.com',
     site: '', // '' → the site that uploaded most recently
+    // Optional: READ key built into the hosted copy so users don't type it.
+    // Never commit a real key here; it is injected only into the Amplify zip.
+    readKey: '',
     pollSec: 5,
   },
 

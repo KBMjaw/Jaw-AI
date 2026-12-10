@@ -42,7 +42,10 @@ const localDay = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${
 const localStamp = (ms) => { const d = new Date(ms); return `${localDay(ms)} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
 
 export const cloudAuth = {
-  get token() { return session.get(TOKEN_KEY) || local.get(TOKEN_KEY, ''); },
+  get token() { return APP.cloud.readKey || session.get(TOKEN_KEY) || local.get(TOKEN_KEY, ''); },
+
+  /** True when the hosted copy carries the key, so login does not ask for it. */
+  get builtIn() { return !!APP.cloud.readKey; },
 
   /** Check the key against AWS, then keep it (on this device only if remember). */
   async verify(token, remember) {
