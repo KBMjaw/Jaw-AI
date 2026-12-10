@@ -8,12 +8,13 @@ import { APP } from '../config.js';
 import { store } from '../core/store.js';
 import { mockService } from './mockService.js';
 import { apiService } from './apiService.js';
+import { cloudService } from './cloudService.js';
 import { audit } from './auditService.js';
 import { local } from '../core/storage.js';
 import { settings } from '../core/settings.js';
 import { resolveVfdCommand } from '../core/control.js';
 
-const impl = APP.dataSource === 'api' ? apiService : mockService;
+const impl = { api: apiService, cloud: cloudService }[APP.dataSource] || mockService;
 const MAX_TREND = 120;
 const MAX_ALERTS = 200;
 
@@ -38,6 +39,7 @@ store.subscribe((st, path) => {
 export const DataService = {
   get source() { return impl.name; },
   get demo() { return impl.demo; },
+  get site() { return impl.site || null; },
 
   async start() {
     store.patch('alerts', await loadAlerts());
@@ -65,9 +67,11 @@ export const DataService = {
         document.dispatchEvent(new CustomEvent('cm:alert', { detail: alert }));
       },
       onConnection(c) {
-        store.patch('connection', c);
+        store.patch('connection', { ...store.state.connection, ...c });
       },
     });
+    // The cloud adapter only knows which site to read after start().
+    if (impl.name === 'cloud') store.patch('alerts', await loadAlerts());
   },
 
   stop() { impl.stop(); },

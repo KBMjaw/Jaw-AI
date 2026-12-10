@@ -124,3 +124,15 @@ Per site, with the default tables (no `jaw_states`): about 1 million DynamoDB wr
 - If a device is lost or a token leaks: make a new token, update the Lambda environment variable, update the other devices.
 - Set `CorsOrigin` to the real dashboard URL once the mobile app is hosted.
 - Shared static tokens are fine for the prototype. Before customers use it, replace the READ token with per-user login (for example Amazon Cognito), as the guide's Phase 07 says.
+
+## Mobile app from anywhere (cloud mode)
+
+The same web app reads from AWS when it is opened from an internet address (anything that is not the Pi / a local IP). It is **read-only**: no VFD control from the cloud.
+
+1. Build: zip the contents of `static/` (without `tests/`, `docs/`, `README.md`, `index.html.bak`), with `index.html` at the top of the zip.
+2. AWS console > **AWS Amplify** > Create new app > **Deploy without Git** > App name `crusher-monitor`, branch `main` > drag the zip > Save and deploy. Amplify gives an HTTPS link like `https://main.xxxx.amplifyapp.com`.
+3. Open the link on the phone > log in (username, password, and the **READ** key as "Cloud access key") > browser menu > **Add to Home screen**.
+4. Once it works, set the API's CORS allowed origin to the Amplify link instead of `*`.
+
+The app shows the site that uploaded most recently. To fix one site, open the link once with `?site=KBM-1`.
+The last data is kept on the phone, so the app still opens without signal and shows "Site offline · last update …".

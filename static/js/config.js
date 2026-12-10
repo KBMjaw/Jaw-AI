@@ -6,19 +6,37 @@
  * core/settings.js. Nothing in the UI should hard-code these values.
  */
 
+function pickSource() {
+  const forced = new URLSearchParams(location.search).get('source');
+  if (['mock', 'api', 'cloud'].includes(forced)) return forced;
+  const h = location.hostname;
+  const onSite = !h.includes('.') || h.endsWith('.local') || /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h);
+  return onSite ? 'api' : 'cloud';
+}
+
 export const APP = {
   name: 'Crusher Monitor',
-  version: '1.2.1',
-  build: '2026.10',
+  version: '1.3.0',
+  build: '2026.12',
 
   /**
    * Data source.
-   *  'mock' → services/mockService.js (demo data, no hardware)
-   *  'api'  → services/apiService.js  (FastAPI REST + WebSocket on the Raspberry Pi)
+   *  'mock'  → services/mockService.js  (demo data, no hardware)
+   *  'api'   → services/apiService.js   (FastAPI REST + WebSocket on the Raspberry Pi)
+   *  'cloud' → services/cloudService.js (AWS, read-only, works from anywhere)
+   * Opened from the Pi / site network → 'api'; opened from an internet
+   * address (AWS Amplify, Vercel …) → 'cloud'.
    */
-  dataSource: 'api',
+  dataSource: pickSource(),
   apiBase: '', // relative — uses the same host the page was opened from
   wsPath: '/ws/camera',
+
+  /** AWS cloud (aws/README.md). The URL is not secret; the READ key is typed at login. */
+  cloud: {
+    apiUrl: 'https://dyygj7ocg6.execute-api.ap-southeast-2.amazonaws.com',
+    site: '', // '' → the site that uploaded most recently
+    pollSec: 5,
+  },
 
   /** Plant operating window used by analytics (24h clock). */
   shift: { startHour: 6, endHour: 22 },

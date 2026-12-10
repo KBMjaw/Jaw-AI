@@ -10,6 +10,7 @@
 import { APP } from '../config.js';
 import { local, session } from './storage.js';
 import { audit } from '../services/auditService.js';
+import { cloudAuth } from '../services/cloudService.js';
 
 const SESSION_KEY = 'session';
 
@@ -51,6 +52,7 @@ export const auth = {
     if (this.user) audit.record({ action: 'LOGOUT', details: 'User logout' });
     session.remove(SESSION_KEY);
     session.remove('pinOkUntil');
+    if (APP.dataSource === 'cloud') cloudAuth.clear();
     local.remove(SESSION_KEY);
   },
 

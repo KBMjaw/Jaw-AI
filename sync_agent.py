@@ -236,12 +236,30 @@ def read_live(s: Settings) -> Optional[dict]:
     return _get_json(s.live_url)
 
 
+MAX_TREND_POINTS = 300
+MAX_DOC_BYTES = 300_000
+
+
+def _shrink(name: str, doc: dict) -> Optional[dict]:
+    """Keep docs small: thin the VFD trend, drop anything still too big."""
+    trend = (doc.get("vfd") or {}).get("trend")
+    if isinstance(trend, list) and len(trend) > MAX_TREND_POINTS:
+        step = -(-len(trend) // MAX_TREND_POINTS)   # ceil
+        doc = {**doc, "vfd": {**doc["vfd"], "trend": trend[::step]}}
+    if len(json.dumps(doc)) > MAX_DOC_BYTES:
+        log.warning("Summary '%s' too large for the cloud, skipped", name)
+        return None
+    return doc
+
+
 def read_docs(s: Settings) -> dict:
     """Today's analytics, settings and camera status from the local API."""
     base = s.live_url.split("/api/", 1)[0]
     docs = {}
     for name, path in DOC_PATHS.items():
         data = _get_json(base + path)
+        if data is not None:
+            data = _shrink(name, data)
         if data is not None:
             docs[name] = data
     return docs

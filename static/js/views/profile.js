@@ -347,7 +347,7 @@ export default {
             <button class="btn btn-danger-soft btn-block" data-act="logout">${icon('logout', { size: 18 })}Logout</button>
           </div>
           <p class="about">${esc(APP.name)} v${APP.version} (${APP.build})<br>
-            Data source: ${DataService.source === 'mock' ? 'Demo data — hardware not connected' : esc(APP.apiBase)}<br>
+            Data source: ${{ mock: 'Demo data — hardware not connected', cloud: `AWS cloud (remote view)${DataService.site ? ` · site ${esc(DataService.site)}` : ''}` }[DataService.source] || esc(APP.apiBase || 'Site device')}<br>
             Settings are stored on this device.</p>
         </div>
       </div>`;

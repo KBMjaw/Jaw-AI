@@ -406,6 +406,12 @@ class TestDocsAndAudit:
         assert set(docs) == {"analytics_today", "config"}
         assert "http://127.0.0.1:8000/api/v1/analytics?label=Today" in seen
 
+    def test_big_trend_is_thinned_and_huge_doc_dropped(self):
+        doc = {"vfd": {"trend": [{"t": i, "hz": 37} for i in range(17280)]}}
+        out = sync_agent._shrink("analytics_today", doc)
+        assert len(out["vfd"]["trend"]) <= sync_agent.MAX_TREND_POINTS
+        assert sync_agent._shrink("config", {"x": "y" * 400_000}) is None
+
     def test_get_json_handles_errors(self):
         assert sync_agent._get_json("http://127.0.0.1:9/nothing") is None
 

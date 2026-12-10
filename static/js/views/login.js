@@ -8,6 +8,7 @@ import { brandLockupHTML, $ } from '../ui/components.js';
 import { esc } from '../core/format.js';
 import { pwa } from '../pwa/install.js';
 import { installFlow } from '../ui/shell.js';
+import { cloudAuth } from '../services/cloudService.js';
 
 export function renderLogin(root, { onSuccess }) {
   const s = settings.all;
@@ -39,6 +40,15 @@ export function renderLogin(root, { onSuccess }) {
               <button type="button" class="pw-toggle" aria-label="Show password" data-pw>${icon('eye', { size: 18 })}</button>
             </span>
           </label>
+          ${APP.dataSource === 'cloud' ? `
+          <label class="field">
+            <span class="field-label">Cloud access key</span>
+            <span class="field-control with-icon">
+              <span class="input-icon">${icon('lock', { size: 18 })}</span>
+              <input name="cloudKey" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" value="${esc(cloudAuth.token)}" required>
+            </span>
+            <span class="subtle" style="font-size:12px">READ key from AWS. Ask your admin. Stored only on this phone.</span>
+          </label>` : ''}
           <div style="display:flex;justify-content:space-between;align-items:center;margin:2px 0 18px">
             <label class="check"><input type="checkbox" name="remember" ${remembered ? 'checked' : ''}> Remember me</label>
           </div>
@@ -46,7 +56,7 @@ export function renderLogin(root, { onSuccess }) {
           <button class="btn btn-ghost btn-block" type="button" data-install style="margin-top:10px" hidden>${icon('install', { size: 18 })} Install App</button>
         </form>
         <p class="login-foot">Demo login: <span class="demo-hint">${esc(APP.demoUser.username)}</span> / <span class="demo-hint">${esc(APP.demoUser.password)}</span><br>
-        Version ${APP.version} · ${APP.dataSource === 'mock' ? 'Demo data — no hardware connected' : 'Live'}</p>
+        Version ${APP.version} · ${{ mock: 'Demo data — no hardware connected', cloud: 'Cloud (AWS) — remote view' }[APP.dataSource] || 'Live'}</p>
       </section>
     </main>`;
 
@@ -75,6 +85,14 @@ export function renderLogin(root, { onSuccess }) {
     submit.textContent = 'Signing in…';
     try {
       await auth.login(form.username.value, pw.value, form.remember.checked);
+      if (form.cloudKey) {
+        try {
+          await cloudAuth.verify(form.cloudKey.value, form.remember.checked);
+        } catch (ex2) {
+          auth.logout();
+          throw ex2;
+        }
+      }
       onSuccess();
     } catch (ex) {
       err.hidden = false;
