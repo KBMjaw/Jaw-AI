@@ -1,6 +1,6 @@
 /* Crusher Monitor service worker — offline app shell + push-ready handlers. */
 
-const VERSION = 'cm-v1.3.2';
+const VERSION = 'cm-v1.4.0';
 const SHELL = [
   '/',
   '/index.html',
@@ -20,6 +20,7 @@ const SHELL = [
   '/js/services/mockData.js',
   '/js/services/apiService.js',
   '/js/services/cloudService.js',
+  '/js/views/cloudData.js',
   '/js/services/reportService.js',
   '/js/pwa/install.js',
   '/js/pwa/notifications.js',

@@ -8,10 +8,12 @@ import alerts from './views/alerts.js';
 import analytics from './views/analytics.js';
 import profile from './views/profile.js';
 import help from './views/help.js';
+import data from './views/cloudData.js';
+import { APP } from './config.js';
 import { setActiveNav, setHeader } from './ui/shell.js';
 import { store } from './core/store.js';
 
-const VIEWS = { dashboard, machine, camera, alerts, analytics, profile, help };
+const VIEWS = { dashboard, machine, camera, alerts, analytics, profile, help, ...(APP.dataSource === 'cloud' ? { data } : {}) };
 let current = null;
 let unsub = null;
 

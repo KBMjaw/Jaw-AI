@@ -8,10 +8,11 @@ import { esc } from '../core/format.js';
 import { pwa } from '../pwa/install.js';
 import { APP } from '../config.js';
 
+// Cloud (remote) view has no live video, so its Camera slot shows the Cloud Data page.
 export const NAV = [
   { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
   { id: 'machine', label: 'Machine', icon: 'machine' },
-  { id: 'camera', label: 'Camera', icon: 'camera' },
+  APP.dataSource === 'cloud' ? { id: 'data', label: 'Data', icon: 'table' } : { id: 'camera', label: 'Camera', icon: 'camera' },
   { id: 'alerts', label: 'Alerts', icon: 'bell' },
   { id: 'analytics', label: 'Analytics', icon: 'chart' },
   { id: 'profile', label: 'Profile', icon: 'user' },

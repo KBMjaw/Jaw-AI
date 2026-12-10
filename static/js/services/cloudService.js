@@ -279,6 +279,17 @@ export const cloudService = {
     }));
   },
 
+  /** Raw access for the Cloud Data page. */
+  async listSites() { return (await request('/sites')).sites || []; },
+  async getLiveRaw(siteId) { return request(`/live?site=${encodeURIComponent(siteId)}`); },
+  async fetchRecords(siteId, kind, { since = '', order = 'desc', limit = 100, next = '' } = {}) {
+    const q = new URLSearchParams({ site: siteId, kind, order, limit: String(limit) });
+    if (since) q.set('since', since);
+    if (next) q.set('next', next);
+    return request(`/records?${q}`);
+  },
+  rowHz,
+
   get docs() { return docs; },
   get site() { return site; },
 
