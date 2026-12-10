@@ -16,7 +16,7 @@ function pickSource() {
 
 export const APP = {
   name: 'Crusher Monitor',
-  version: '1.4.0',
+  version: '1.4.1',
   build: '2026.12',
 
   /**

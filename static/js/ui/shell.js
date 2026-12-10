@@ -8,13 +8,14 @@ import { esc } from '../core/format.js';
 import { pwa } from '../pwa/install.js';
 import { APP } from '../config.js';
 
-// Cloud (remote) view has no live video, so its Camera slot shows the Cloud Data page.
 export const NAV = [
   { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
   { id: 'machine', label: 'Machine', icon: 'machine' },
-  APP.dataSource === 'cloud' ? { id: 'data', label: 'Data', icon: 'table' } : { id: 'camera', label: 'Camera', icon: 'camera' },
+  { id: 'camera', label: 'Camera', icon: 'camera' },
   { id: 'alerts', label: 'Alerts', icon: 'bell' },
   { id: 'analytics', label: 'Analytics', icon: 'chart' },
+  // Cloud (remote) view: browse every table stored in AWS.
+  ...(APP.dataSource === 'cloud' ? [{ id: 'data', label: 'Data', icon: 'table' }] : []),
   { id: 'profile', label: 'Profile', icon: 'user' },
 ];
 
@@ -39,7 +40,7 @@ export function renderShell(root) {
       <header class="page-head" data-pagehead></header>
       <main class="view" id="view" tabindex="-1"></main>
     </div>
-    <nav class="bottom-nav" aria-label="Main navigation">
+    <nav class="bottom-nav${NAV.length > 6 ? ' nav-7' : ''}" aria-label="Main navigation">
       ${NAV.map((n) => `<a class="nav-link" href="#/${n.id}" data-nav="${n.id}"><span class="nav-ic">${icon(n.icon, { size: 21 })}</span><span>${n.label}</span>${n.id === 'alerts' ? '<span class="badge" data-alert-badge hidden></span>' : ''}</a>`).join('')}
     </nav>`;
 
