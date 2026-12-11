@@ -8,6 +8,7 @@
  *   GET  /api/v1/analytics?from=&to=&label= — period analytics
  *   WS   /ws/camera                 — raw state pushed every new frame
  *   POST /api/vfd/set/{rpm}         — manual speed override
+ *   POST /api/vfd/auto              — cancel manual, back to AI speed
  *   POST /api/vfd/stop              — stop VFD
  *   POST /api/vfd/reset-fault       — reset fault
  *
@@ -42,6 +43,9 @@ function piStateToSnap(d) {
   const targetRpm     = d.target_vfd_rpm || 0;
   const targetHz      = rpmToHz(targetRpm);
   const aiState       = JAW_TO_AI[jawLabel] || 'EMPTY';
+  const manualRpm     = d.vfd_manual_rpm ?? null;
+  const mode          = d.vfd_control_mode === 'MANUAL' ? 'MANUAL' : 'AUTO';
+  const commandRpm    = manualRpm != null ? manualRpm : targetRpm;
 
   let driveStatus = 'Stopped';
   if (machineStatus === 'FAULT')                                                  driveStatus = 'Fault';
@@ -62,14 +66,14 @@ function piStateToSnap(d) {
       detecting  : d.cam_status === 'live',
     },
     vfd       : {
-      requestedMode: 'AUTO',
-      mode         : 'AUTO',
-      manualHz     : targetHz,
-      commandHz    : targetHz,
-      outputHz     : targetHz,
+      requestedMode: mode,
+      mode         : mode,
+      manualHz     : manualRpm != null ? rpmToHz(manualRpm) : targetHz,
+      commandHz    : rpmToHz(commandRpm),
+      outputHz     : rpmToHz(commandRpm),
       autoHz       : targetHz,
       manualAllowed: aiState === 'EMPTY',
-      atMax        : targetRpm >= 1290,
+      atMax        : commandRpm >= (d.vfd_max_rpm || 1290),
       interlock    : machineStatus === 'FAULT',
       driveStatus  : driveStatus,
     },
@@ -174,9 +178,8 @@ export const apiService = {
         const rpm = Math.round(body.manualHz * 1500 / 50);  // Hz → RPM
         await request(`/api/vfd/set/${rpm}`, { method: 'POST' });
       } else if (body.mode === 'AUTO') {
-        // Pi auto-mode: no explicit command needed — the background task
-        // resumes AI control automatically. Optionally stop the override.
-        // No-op: AI will re-assert on the next camera frame.
+        // Clear the manual speed on the Pi so the AI speed is sent again.
+        await request('/api/vfd/auto', { method: 'POST' });
       }
       return { ok: true };
     } catch (e) {

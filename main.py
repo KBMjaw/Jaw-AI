@@ -18,7 +18,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingRes
 
 from camera import crusher_camera
 from crusher_logic import crusher_logic
-from config import HOST, PORT, LOG_DIR, STATIC_DIR, AUTH_USER, AUTH_PASS, LOG_LEVEL
+from config import HOST, PORT, LOG_DIR, STATIC_DIR, AUTH_USER, AUTH_PASS, LOG_LEVEL, VFD_MAX_RPM
 from database import (
     init_db, close_db, save_jaw_state, save_alert, resolve_alert,
     save_vfd_log, save_oee_snapshot, save_shift_report,
@@ -29,7 +29,7 @@ from reports import (
     build_shift_pdf, build_shift_csv,
     build_period_pdf, build_period_csv, build_period_excel,
 )
-from vfd_controller import vfd_controller
+from vfd_controller import vfd_controller, resolve_target_rpm
 
 # ── Logging ──────────────────────────────────────────────────
 os.makedirs(LOG_DIR, exist_ok=True)
@@ -138,8 +138,16 @@ async def _vfd_background_task():
                         )
 
                 if cam_state.get("cam_status") == "live":
-                    # Camera is live — let crusher logic drive the VFD
-                    rpm = crusher_logic.get_state().get("target_vfd_rpm", 0)
+                    # Camera is live — AI drives the VFD, unless the operator
+                    # has a MANUAL speed set while the jaw is EMPTY.
+                    cs = crusher_logic.get_state()
+                    auto_rpm = cs.get("target_vfd_rpm", 0)
+                    had_manual = vfd_controller.manual_rpm is not None
+                    rpm, vfd_controller.manual_rpm = resolve_target_rpm(
+                        auto_rpm, cs.get("jaw_label", ""), vfd_controller.manual_rpm,
+                    )
+                    if had_manual and vfd_controller.manual_rpm is None:
+                        log.info("Jaw left EMPTY — manual speed cancelled, back to AUTO (%d RPM).", rpm)
                     await vfd_controller.set_speed(rpm)
                 # else: camera off/connecting/error — hold last speed, manual commands take effect
 
@@ -273,6 +281,11 @@ async def camera_ws(websocket: WebSocket):
             state = crusher_camera.get_state()
             if state["frame_count"] != last_frame_count:
                 last_frame_count = state["frame_count"]
+                vstat = vfd_controller.status
+                state = {**state,
+                         "vfd_control_mode": vstat.get("control_mode", "AUTO"),
+                         "vfd_manual_rpm"  : vstat.get("manual_rpm"),
+                         "vfd_max_rpm"     : VFD_MAX_RPM}
                 await websocket.send_text(json.dumps(state))
             await asyncio.sleep(0.05)
     except WebSocketDisconnect:
@@ -436,6 +449,11 @@ async def pwa_live():
     actual_rpm     = vfd.get("actual_rpm") or 0
     actual_hz      = round(actual_rpm * 50 / 1500, 1)
     sw             = vfd.get("status_word") or {}
+    manual_rpm     = vfd.get("manual_rpm")
+    control_mode   = vfd.get("control_mode", "AUTO")
+    manual_hz      = round(manual_rpm * 50 / 1500, 1) if manual_rpm is not None else None
+    command_rpm    = manual_rpm if manual_rpm is not None else target_rpm
+    command_hz     = round(command_rpm * 50 / 1500, 1)
 
     MACHINE_TO_CRUSHER = {
         "NORMAL": "RUNNING", "STONE STUCK": "WARNING",
@@ -475,14 +493,14 @@ async def pwa_live():
             "detecting"  : cam.get("cam_status") == "live",
         },
         "vfd"       : {
-            "requestedMode": "AUTO",
-            "mode"         : "AUTO",
-            "manualHz"     : target_hz,
-            "commandHz"    : target_hz,
-            "outputHz"     : actual_hz if actual_hz > 0 else target_hz,
+            "requestedMode": control_mode,
+            "mode"         : control_mode,
+            "manualHz"     : manual_hz if manual_hz is not None else target_hz,
+            "commandHz"    : command_hz,
+            "outputHz"     : actual_hz if actual_hz > 0 else command_hz,
             "autoHz"       : target_hz,
             "manualAllowed": ai_state == "EMPTY",
-            "atMax"        : target_rpm >= 1290,
+            "atMax"        : command_rpm >= VFD_MAX_RPM,
             "interlock"    : machine_status == "FAULT",
             "driveStatus"  : drive_status,
         },
@@ -656,14 +674,24 @@ async def vfd_status():
 @app.post("/api/vfd/set/{rpm}")
 async def vfd_set(rpm: int):
     """
-    Manually override the VFD speed (0–1000 RPM).
+    Manually override the VFD speed (0–1500 RPM). Stays in force while the
+    jaw is EMPTY; cancelled automatically when the jaw fills, or by /api/vfd/auto.
     0 sends the stop command.
     """
     if rpm < 0 or rpm > 1500:
         return JSONResponse({"ok": False, "error": "rpm must be 0–1500"}, status_code=400)
-    vfd_controller._last_rpm = -1         # force write even if value unchanged
-    await vfd_controller.set_speed(rpm)
-    return JSONResponse({"ok": True, "rpm": rpm})
+    await vfd_controller.set_manual(rpm)
+    return JSONResponse({"ok": True, "rpm": rpm, "mode": "MANUAL"})
+
+
+@app.post("/api/vfd/auto")
+async def vfd_auto():
+    """
+    Return VFD control to AUTO: drop any manual speed so the AI speed for the
+    current jaw state is sent on the next cycle.
+    """
+    vfd_controller.clear_manual()
+    return JSONResponse({"ok": True, "mode": "AUTO"})
 
 
 @app.post("/api/vfd/stop")

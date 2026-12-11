@@ -66,6 +66,26 @@ def _decode_abb_status_word(sw: int) -> dict:
     }
 
 
+def resolve_target_rpm(auto_rpm: int, jaw_label: str, manual_rpm: Optional[int]):
+    """
+    Decide which speed the background task should send while the camera is live.
+
+    Rules (same as static/js/core/control.js):
+      • AUTO  → the AI speed for the current jaw state.
+      • MANUAL is only honoured while the jaw is EMPTY; the operator's speed
+        replaces the Empty speed.
+      • As soon as the jaw leaves EMPTY, manual is cancelled and control goes
+        back to AUTO — so an old manual speed is never silently reused later.
+
+    Returns (rpm_to_send, manual_rpm_after).
+    """
+    if manual_rpm is None:
+        return auto_rpm, None
+    if jaw_label == "jaw empty":
+        return manual_rpm, manual_rpm
+    return auto_rpm, None
+
+
 class VFDController:
     """
     Persistent Modbus connection to the VFD with:
@@ -93,6 +113,8 @@ class VFDController:
         self._profile             = "abb"
         self._last_status_raw : Optional[int] = None
         self._last_actual_rpm : Optional[float] = None
+        # Operator manual override (RPM). None = AUTO (AI controls speed).
+        self.manual_rpm : Optional[int] = None
 
     # ─────────────────────────────────────────────────────────────────────
     # Public API
@@ -147,6 +169,19 @@ class VFDController:
             return
         await asyncio.to_thread(self._sync_write_speed, rpm)
 
+    async def set_manual(self, rpm: int):
+        """Operator MANUAL: remember the speed and write it now."""
+        self.manual_rpm = rpm
+        self._last_rpm  = -1          # force write even if value unchanged
+        await self.set_speed(rpm)
+
+    def clear_manual(self):
+        """Operator AUTO: drop the manual speed; the next cycle sends the AI speed."""
+        if self.manual_rpm is not None:
+            log.info("VFD manual override cleared — back to AUTO.")
+        self.manual_rpm = None
+        self._last_rpm  = -1          # force the AI speed to be re-sent
+
     async def stop_drive(self):
         """Force-stop the VFD (ramp to zero)."""
         if not self._enabled:
@@ -183,6 +218,8 @@ class VFDController:
             "connected"           : self._connected,
             "initialized"         : self._initialized,
             "target_rpm"          : self._last_rpm if self._last_rpm >= 0 else 0,
+            "control_mode"        : "MANUAL" if self.manual_rpm is not None else "AUTO",
+            "manual_rpm"          : self.manual_rpm,
             "actual_rpm"          : self._last_actual_rpm,
             "status_word"         : _decode_abb_status_word(self._last_status_raw),
             "last_write_ts"       : self._last_write_ts,

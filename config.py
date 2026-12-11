@@ -78,12 +78,14 @@ STATIC_DIR     = os.environ.get("STATIC_DIR", str(_BASE / "static"))
 DB_PATH        = os.environ.get("DB_PATH", str(_BASE / "crusher_data.db"))
 
 # ── Crusher VFD Target Speeds (RPM) ─────────────────────────────────────
-# Motor rated 1500 RPM @ 50 Hz (4-pole). Equivalent Hz setpoints:
+# Motor rated 1500 RPM @ 50 Hz (4-pole), so RPM = Hz × 30. Defaults:
 #   30 Hz → 900 RPM,  37 Hz → 1110 RPM,  43 Hz → 1290 RPM
+# Override per site in .env (values in RPM), e.g. VFD_SPEED_EMPTY=1500 for 50 Hz.
+# These are still clamped by VFD_MAX_RPM in vfd_controller.
 VFD_SPEEDS = {
-    "jaw filled"           : 900,
-    "jaw partially filled" : 1110,
-    "jaw empty"            : 1290,
+    "jaw filled"           : int(os.environ.get("VFD_SPEED_FULL",    "900")),
+    "jaw partially filled" : int(os.environ.get("VFD_SPEED_PARTIAL", "1110")),
+    "jaw empty"            : int(os.environ.get("VFD_SPEED_EMPTY",   "1290")),
 }
 
 # ── Crusher Timer Thresholds (seconds) ─────────────────────────────────
