@@ -3,7 +3,7 @@ demo_server.py: run the Crusher Monitor DEMO on a PC and share its data with
 the AWS cloud, so the phone app shows it live.
 
     python demo_server.py          (Windows: py demo_server.py)
-    then open http://localhost:8080   (login admin / admin123)
+    then open http://localhost:8090   (login admin / admin123)
 
 How the data moves:
   browser demo  --every 5 s-->  this server  --> demo_outbox.db (on this PC)
@@ -35,7 +35,7 @@ BASE = Path(__file__).resolve().parent
 WEB = BASE / "app"
 DB_PATH = BASE / "demo_outbox.db"
 CONFIG_PATH = BASE / "cloud_config.json"
-PORT = 8080
+PORT = 8090
 BATCH = 100
 HEARTBEAT_S = 15
 ALIVE_S = 30          # browser must have posted within this time to count as "running"

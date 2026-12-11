@@ -1,6 +1,6 @@
 /* Crusher Monitor service worker — offline app shell + push-ready handlers. */
 
-const VERSION = 'cm-v1.5.0';
+const VERSION = 'cm-v1.5.1';
 const SHELL = [
   '/',
   '/index.html',
@@ -87,7 +87,7 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return; // fonts, future API etc. go to network
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws/')) return;
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws/') || url.pathname.startsWith('/local/')) return;
 
   // Each version is served from its own precached snapshot, so old and new
   // files are never mixed. New versions arrive only through a new sw.js
