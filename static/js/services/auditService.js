@@ -16,6 +16,7 @@
 import { APP } from '../config.js';
 import { local, session } from '../core/storage.js';
 import { settings } from '../core/settings.js';
+import { cloudService } from './cloudService.js';
 
 /** Action catalog. `key` is stored; `label` is displayed. */
 export const AUDIT = {
@@ -112,7 +113,7 @@ export const audit = {
       username: username || ctx.username,
       role: role || ctx.role,
       ip: username === 'system' ? 'system' : ctx.ip,
-      ipSimulated: username !== 'system' && APP.dataSource === 'mock',
+      ipSimulated: username !== 'system' && APP.dataSource !== 'api',
       verified: false, // only the backend audit service produces verified records
       sessionId: ctx.sessionId,
       action: AUDIT[action]?.key || action,
@@ -126,7 +127,7 @@ export const audit = {
       fetch(`${APP.apiBase}/api/v1/audit`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: rec.action, details: rec.details, prev: rec.prev, next: rec.next }),
+        body: JSON.stringify({ action: rec.action, details: rec.details, prev: rec.prev, next: rec.next, username: rec.username, role: rec.role }),
       }).catch(() => {});
     }
     records = [rec, ...(records || load())].slice(0, MAX_RECORDS);
@@ -137,6 +138,10 @@ export const audit = {
 
   /** All records, newest first. Mirrors GET /api/v1/audit. */
   async list() {
+    if (APP.dataSource === 'cloud') {
+      // Remote view: the audit trail recorded on the site device, via AWS.
+      return cloudService.getAudit(MAX_RECORDS);
+    }
     if (APP.dataSource === 'api') {
       const res = await fetch(`${APP.apiBase}/api/v1/audit?limit=${MAX_RECORDS}`);
       // Records from the backend audit service are the authoritative ones.

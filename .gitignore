@@ -41,3 +41,6 @@ crusher_monitor_app/.flutter-plugins
 crusher_monitor_app/.flutter-plugins-dependencies
 crusher_monitor_app/build/
 .coverage
+
+# AWS tokens (never commit)
+AWS_TOKENS*.txt

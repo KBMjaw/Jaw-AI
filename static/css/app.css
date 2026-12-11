@@ -144,8 +144,10 @@ img { display: block; }
   padding-bottom: var(--safe-b);
   background: var(--surface);
   border-top: 1px solid var(--border);
-  display: grid; grid-template-columns: repeat(6, 1fr);
+  display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
 }
+.bottom-nav.nav-7 .nav-link { font-size: 9.5px; }
+.bottom-nav.nav-7 .nav-link .nav-ic { width: 38px; }
 .nav-link {
   position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
   color: var(--text-3); font-size: 10.5px; font-weight: 550; text-decoration: none; padding: 6px 2px;

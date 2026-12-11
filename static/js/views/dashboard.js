@@ -37,6 +37,7 @@ export default {
       <div class="status-strip">
         <span data-sys></span>
         ${DataService.source === 'mock' ? toneChip('gray', 'Demo data', { dot: false }) : ''}
+        ${DataService.source !== 'api' ? '<span data-cloud></span>' : ''}
         <span class="time"><span data-date></span> · <span data-clock class="mono"></span></span>
       </div>
       <div class="dash-grid stack-y">
@@ -91,7 +92,25 @@ export default {
 
       const sysTone = { RUNNING: 'green', WARNING: 'amber', FAULT: 'red', STOPPED: 'gray' }[st.crusher.status];
       const sysLabel = { RUNNING: 'System running', WARNING: 'System warning', FAULT: 'System fault', STOPPED: 'System stopped' }[st.crusher.status];
-      setHTML($('[data-sys]', root), `<span class="chip chip-${sysTone} chip-live"><i class="dot"></i>${sysLabel}</span>`);
+      const stale = st.connection.source === 'cloud' && !st.connection.online;
+      // Remote view with no recent upload: the crusher's state is unknown, show it as "last known".
+      setHTML($('[data-sys]', root), stale
+        ? `<span class="chip chip-gray"><i class="dot"></i>Status unknown · last known ${sysLabel.replace('System ', '')}</span>`
+        : `<span class="chip chip-${sysTone} chip-live"><i class="dot"></i>${sysLabel}</span>`);
+      root.querySelectorAll('[data-crusher], [data-feeder]').forEach((c) => { c.style.opacity = stale ? '0.55' : ''; });
+      const cloudEl = $('[data-cloud]', root);
+      if (cloudEl && DataService.source === 'mock') {
+        const cs = st.cloudSync;
+        setHTML(cloudEl, !cs ? '' : cs.online
+          ? toneChip('blue', `Cloud sync on · ${cs.pending} waiting`)
+          : toneChip('amber', `No internet · ${cs.pending} saved on PC`));
+      } else if (cloudEl) {
+        const cn = st.connection;
+        const seen = cn.lastSeen ? `last update ${relTime(cn.lastSeen)}` : 'no data yet';
+        setHTML(cloudEl, cn.online
+          ? toneChip('blue', `Cloud · site online · ${seen}`)
+          : toneChip('amber', `Site offline · ${seen}`));
+      }
 
       setHTML($('[data-thumb]', root), `${feederScene(st.feeder.aiState, { box: true, cam: 1 })}
         <div class="feed-osd"><span class="chip"><i class="dot" style="color:#ef4444"></i>Camera 01</span></div>`);

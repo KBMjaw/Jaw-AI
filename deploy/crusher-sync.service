@@ -1,0 +1,18 @@
+# Copy to /etc/systemd/system/crusher-sync.service, then:
+#   sudo systemctl daemon-reload && sudo systemctl enable --now crusher-sync
+# Adjust User / paths if the backend is not in /home/pi/kannan_backend.
+[Unit]
+Description=Jaw Crusher AI cloud sync (uploads to AWS when online)
+After=network-online.target crusher.service
+Wants=network-online.target
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/kannan_backend
+ExecStart=/home/pi/kannan_backend/venv/bin/python sync_agent.py
+Restart=always
+RestartSec=10
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

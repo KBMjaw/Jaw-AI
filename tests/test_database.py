@@ -241,3 +241,14 @@ async def test_get_alerts_history_returns_rows(db):
     assert len(result) == 1
     assert result[0]["alert_id"] == "stone_stuck"
     assert result[0]["level"] == "critical"
+
+
+@pytest.mark.asyncio
+async def test_audit_log_roundtrip(db):
+    rid = await database.save_audit("admin", "Administrator", "192.168.1.5",
+                                    "MANUAL_OVERRIDE_ENABLED", "Manual 45 Hz", "AUTO", "MANUAL")
+    assert rid == 1
+    await database.save_audit("op", "", "", "LOGIN")
+    rows = await database.get_audit(10)
+    assert [r["action"] for r in rows] == ["LOGIN", "MANUAL_OVERRIDE_ENABLED"]
+    assert rows[1]["prev"] == "AUTO" and rows[1]["ip"] == "192.168.1.5"

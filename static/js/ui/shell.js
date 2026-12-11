@@ -14,6 +14,8 @@ export const NAV = [
   { id: 'camera', label: 'Camera', icon: 'camera' },
   { id: 'alerts', label: 'Alerts', icon: 'bell' },
   { id: 'analytics', label: 'Analytics', icon: 'chart' },
+  // Cloud (remote) view: browse every table stored in AWS.
+  ...(APP.dataSource === 'cloud' ? [{ id: 'data', label: 'Data', icon: 'table' }] : []),
   { id: 'profile', label: 'Profile', icon: 'user' },
 ];
 
@@ -38,7 +40,7 @@ export function renderShell(root) {
       <header class="page-head" data-pagehead></header>
       <main class="view" id="view" tabindex="-1"></main>
     </div>
-    <nav class="bottom-nav" aria-label="Main navigation">
+    <nav class="bottom-nav${NAV.length > 6 ? ' nav-7' : ''}" aria-label="Main navigation">
       ${NAV.map((n) => `<a class="nav-link" href="#/${n.id}" data-nav="${n.id}"><span class="nav-ic">${icon(n.icon, { size: 21 })}</span><span>${n.label}</span>${n.id === 'alerts' ? '<span class="badge" data-alert-badge hidden></span>' : ''}</a>`).join('')}
     </nav>`;
 

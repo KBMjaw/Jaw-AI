@@ -5,3 +5,4 @@ omit =
     vfd_controller.py
     test_vfd.py
     evaluate.py
+    tools/*
