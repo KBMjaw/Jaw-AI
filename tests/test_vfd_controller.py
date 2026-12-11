@@ -816,3 +816,47 @@ class TestDisconnect:
         asyncio.run(vfd.disconnect())
         assert vfd._connected   is False
         assert vfd._initialized is False
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Manual override vs AUTO
+# ─────────────────────────────────────────────────────────────────────────────
+
+from vfd_controller import resolve_target_rpm  # noqa: E402
+
+
+class TestResolveTargetRpm:
+
+    def test_auto_uses_ai_speed(self):
+        assert resolve_target_rpm(1290, "jaw empty", None) == (1290, None)
+
+    def test_manual_replaces_empty_speed(self):
+        assert resolve_target_rpm(1290, "jaw empty", 1410) == (1410, 1410)
+
+    def test_manual_cancelled_when_jaw_fills(self):
+        # Old manual speed must not stick once the jaw leaves EMPTY
+        assert resolve_target_rpm(900, "jaw filled", 1410) == (900, None)
+        assert resolve_target_rpm(1110, "jaw partially filled", 1410) == (1110, None)
+
+
+class TestManualOverride:
+
+    def test_set_manual_writes_and_remembers(self):
+        vfd = _make_connected_vfd()
+        vfd._client.write_register.return_value = _ok_response()
+        asyncio.run(vfd.set_manual(1200))
+        assert vfd.manual_rpm == 1200
+        assert vfd._last_rpm == 1200
+        assert vfd.status["control_mode"] == "MANUAL"
+
+    def test_clear_manual_forces_ai_speed_resend(self):
+        vfd = _make_connected_vfd()
+        vfd._client.write_register.return_value = _ok_response()
+        asyncio.run(vfd.set_manual(1290))
+        vfd.clear_manual()
+        assert vfd.manual_rpm is None
+        assert vfd.status["control_mode"] == "AUTO"
+        # Same RPM as before must still be written after returning to AUTO
+        vfd._client.write_register.reset_mock()
+        asyncio.run(vfd.set_speed(1290))
+        assert vfd._client.write_register.called
