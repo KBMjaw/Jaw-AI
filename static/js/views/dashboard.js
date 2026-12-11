@@ -37,7 +37,7 @@ export default {
       <div class="status-strip">
         <span data-sys></span>
         ${DataService.source === 'mock' ? toneChip('gray', 'Demo data', { dot: false }) : ''}
-        ${DataService.source === 'cloud' ? '<span data-cloud></span>' : ''}
+        ${DataService.source !== 'api' ? '<span data-cloud></span>' : ''}
         <span class="time"><span data-date></span> · <span data-clock class="mono"></span></span>
       </div>
       <div class="dash-grid stack-y">
@@ -99,7 +99,12 @@ export default {
         : `<span class="chip chip-${sysTone} chip-live"><i class="dot"></i>${sysLabel}</span>`);
       root.querySelectorAll('[data-crusher], [data-feeder]').forEach((c) => { c.style.opacity = stale ? '0.55' : ''; });
       const cloudEl = $('[data-cloud]', root);
-      if (cloudEl) {
+      if (cloudEl && DataService.source === 'mock') {
+        const cs = st.cloudSync;
+        setHTML(cloudEl, !cs ? '' : cs.online
+          ? toneChip('blue', `Cloud sync on · ${cs.pending} waiting`)
+          : toneChip('amber', `No internet · ${cs.pending} saved on PC`));
+      } else if (cloudEl) {
         const cn = st.connection;
         const seen = cn.lastSeen ? `last update ${relTime(cn.lastSeen)}` : 'no data yet';
         setHTML(cloudEl, cn.online

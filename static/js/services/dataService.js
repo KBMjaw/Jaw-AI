@@ -9,6 +9,7 @@ import { store } from '../core/store.js';
 import { mockService } from './mockService.js';
 import { apiService } from './apiService.js';
 import { cloudService } from './cloudService.js';
+import { localSync } from './localSync.js';
 import { audit } from './auditService.js';
 import { local } from '../core/storage.js';
 import { settings } from '../core/settings.js';
@@ -60,6 +61,7 @@ export const DataService = {
       },
       onAlert(alert) {
         store.patch('alerts', [alert, ...store.state.alerts].slice(0, MAX_ALERTS));
+        localSync.alert(alert);
         if (alert.type === 'MANUAL_OVERRIDE_AUTO_REVERT') {
           const hz = alert.data?.commandHz;
           audit.record({ action: 'MANUAL_OVERRIDE_DISABLED', details: `${alert.description} (by system)`, prev: alert.data?.prevHz != null ? `MANUAL · ${alert.data.prevHz} Hz` : 'MANUAL', next: hz != null ? `AUTO · ${hz} Hz` : 'AUTO', username: 'system', role: 'Automation' });
@@ -72,9 +74,11 @@ export const DataService = {
     });
     // The cloud adapter only knows which site to read after start().
     if (impl.name === 'cloud') store.patch('alerts', await loadAlerts());
+    // PC demo started with demo_server.py: share its data with the cloud.
+    if (impl.name === 'mock') localSync.start({ getAnalytics: (r) => impl.getAnalytics(r) });
   },
 
-  stop() { impl.stop(); },
+  stop() { impl.stop(); localSync.stop(); },
 
   /** Operator control request; successful changes are written to the audit log. */
   async setControl(body) {
